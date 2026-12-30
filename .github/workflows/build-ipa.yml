@@ -1,0 +1,47 @@
+name: Build dylib
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+
+      - name: Verificar Xcode e arquivos
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          test -f build_dylib.sh
+          test -f Tweak/Tweak.m
+          test -f Tweak/FFCheat.mm
+          test -f Tweak/Aimbot.mm
+          test -f Tweak/ESP.mm
+
+      - name: Compilar dylib arm64
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash build_dylib.sh dist/FFCheat.dylib
+          test -s dist/FFCheat.dylib
+          xcrun lipo -verify_arch arm64 dist/FFCheat.dylib
+          file dist/FFCheat.dylib
+
+      - name: Disponibilizar download
+        uses: actions/upload-artifact@v4
+        with:
+          name: FFCheat-dylib-arm64
+          path: dist/FFCheat.dylib
+          if-no-files-found: error
+          retention-days: 7
