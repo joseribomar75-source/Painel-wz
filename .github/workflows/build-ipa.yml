@@ -17,31 +17,81 @@ jobs:
       - name: Baixar código
         uses: actions/checkout@v4
 
-      - name: Verificar Xcode e arquivos
+      - name: Localizar projeto
+        id: project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -f build_dylib.sh ]]; then
+            src="$GITHUB_WORKSPACE"
+          elif [[ -f ff-cheat-ipa/build_dylib.sh ]]; then
+            src="$GITHUB_WORKSPACE/ff-cheat-ipa"
+          elif [[ -f FFCheat-IPA.zip ]]; then
+            dest="$(mktemp -d "$RUNNER_TEMP/ffcheat.XXXXXX")"
+            unzip -q FFCheat-IPA.zip -d "$dest"
+
+            if [[ -f "$dest/ff-cheat-ipa/build_dylib.sh" ]]; then
+              src="$dest/ff-cheat-ipa"
+            elif [[ -f "$dest/build_dylib.sh" ]]; then
+              src="$dest"
+            else
+              echo "::error::O ZIP não contém build_dylib.sh na estrutura esperada."
+              exit 1
+            fi
+          else
+            echo "::error::Projeto não encontrado. Envie os fontes ou FFCheat-IPA.zip para a raiz do repositório."
+            exit 1
+          fi
+
+          missing=0
+          for path in \
+            build_dylib.sh \
+            Tweak/Tweak.m \
+            Tweak/FFCheat.h \
+            Tweak/FFCheat.mm \
+            Tweak/Aimbot.h \
+            Tweak/Aimbot.mm \
+            Tweak/ESP.h \
+            Tweak/ESP.mm
+          do
+            if [[ ! -f "$src/$path" ]]; then
+              echo "::error::Arquivo ausente: $path"
+              missing=1
+            fi
+          done
+
+          if [[ "$missing" -ne 0 ]]; then
+            exit 1
+          fi
+
+          echo "src=$src" >> "$GITHUB_OUTPUT"
+          echo "Projeto localizado: $src"
+
+      - name: Verificar Xcode
         shell: bash
         run: |
           set -euo pipefail
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
-          test -f build_dylib.sh
-          test -f Tweak/Tweak.m
-          test -f Tweak/FFCheat.mm
-          test -f Tweak/Aimbot.mm
-          test -f Tweak/ESP.mm
 
       - name: Compilar dylib arm64
         shell: bash
+        working-directory: ${{ steps.project.outputs.src }}
+        env:
+          OUTPUT_DIR: ${{ runner.temp }}/ffcheat-artifacts
         run: |
           set -euo pipefail
-          bash build_dylib.sh dist/FFCheat.dylib
-          test -s dist/FFCheat.dylib
-          xcrun lipo -verify_arch arm64 dist/FFCheat.dylib
-          file dist/FFCheat.dylib
+          mkdir -p "$OUTPUT_DIR"
+          bash build_dylib.sh "$OUTPUT_DIR/FFCheat.dylib"
+          test -s "$OUTPUT_DIR/FFCheat.dylib"
+          xcrun lipo -verify_arch arm64 "$OUTPUT_DIR/FFCheat.dylib"
+          file "$OUTPUT_DIR/FFCheat.dylib"
 
       - name: Disponibilizar download
         uses: actions/upload-artifact@v4
         with:
           name: FFCheat-dylib-arm64
-          path: dist/FFCheat.dylib
+          path: ${{ runner.temp }}/ffcheat-artifacts/FFCheat.dylib
           if-no-files-found: error
           retention-days: 7
